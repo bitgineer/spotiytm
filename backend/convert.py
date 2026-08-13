@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from typing import AsyncIterator
 
 from .spotify import Track, fetch_playlist
@@ -128,12 +129,25 @@ async def convert_stream(spotify_url: str, yt: YTMusic) -> AsyncIterator[str]:
     else:
         yield _log(f"All {total} tracks already searched (from checkpoint)")
 
+    async def search_with_retry(
+        yt: YTMusic, name: str, artists: str, retries: int = 3
+    ) -> str | None:
+        """Search YT Music with a few retries on transient errors."""
+        attempt = 0
+        while attempt < retries - 1:
+            try:
+                return await search_track(yt, name, artists)
+            except Exception:
+                time.sleep(0.5 * (attempt + 1))
+                attempt += 1
+        return None
+
     async def bounded_search(i: int, t: Track) -> tuple[int, Track, str | None]:
         key = f"{t.artists}||{t.name}"
         if key in cached:
             return i, t, cached[key]  # resume: already searched
         async with sem:
-            vid = await search_track(yt, t.name, t.artists)
+            vid = await search_with_retry(yt, t.name, t.artists)
         cached[key] = vid
         return i, t, vid
 
